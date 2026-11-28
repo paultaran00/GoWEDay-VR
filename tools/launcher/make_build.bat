@@ -18,5 +18,9 @@ if not exist "%OUT%\gameinput_vr" mkdir "%OUT%\gameinput_vr"
 copy /y "%ROOT%\tools\gameinput_vr\gameinput_vr.dll" "%OUT%\gameinput_vr\" >nul || exit /b 1
 robocopy "%ROOT%\profile" "%OUT%\profile" /mir /njh /njs /nfl /ndl >nul
 if errorlevel 8 exit /b 1
+if exist "%ROOT%\tools\stereofix\stereofix.dll" (
+    if not exist "%OUT%\profile\plugins" mkdir "%OUT%\profile\plugins"
+    copy /y "%ROOT%\tools\stereofix\stereofix.dll" "%OUT%\profile\plugins\" >nul || exit /b 1
+)
 copy /y "%~dp0README.txt" "%OUT%\" >nul
 echo Build OK: %OUT%
