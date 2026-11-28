@@ -22,6 +22,74 @@ local DEFAULT_MAP = { interact = "lX", pause = "rB", eject = "rA", laser = "rS",
 local function default_map() local m = {} for k, v in pairs(DEFAULT_MAP) do m[k] = v end return m end
 VR_SETTINGS = { hand = "right", sticks = "not", turn = "smooth", snap = 30, pump = "manual", reload = "manual", hud = "small", ammo = "on", map = default_map() }
 local SNAP_ANGLES = { 30, 45, 90 }
+EDAY_GRIP_TRIM = EDAY_GRIP_TRIM or { x = 0, y = 0, z = 0, pitch = 0, yaw = 0, roll = 0 }
+local function grip_steps(label, unit, step, max)
+    local values, n = {}, math.floor(max / step + 0.5)
+    for i = 0, n do values[#values + 1] = i end
+    for i = -n, -1 do values[#values + 1] = i end
+    local out = {}
+    for _, i in ipairs(values) do
+        local v = string.format("%g", i * step)
+        out[#out + 1] = { string.format("%s: %s%s %s", label, i > 0 and "+" or "", v, unit), v }
+    end
+    return out
+end
+local function grip_row(key, field, label, unit, step, max)
+    return { key = key, page = "grip", apply = function(v) EDAY_GRIP_TRIM[field] = tonumber(v) or 0 end, values = grip_steps(label, unit, step, max) }
+end
+local SUBPAGES = { { page = "tune", title = "VR TUNING" }, { page = "grip", title = "HANDS" } }
+local TUNE = {
+    grip_row("gripx", "x", "GRIP MOVE RIGHT", "CM", 0.5, 3),
+    grip_row("gripy", "y", "GRIP MOVE UP", "CM", 0.5, 3),
+    grip_row("gripz", "z", "GRIP MOVE FORWARD", "CM", 0.5, 3),
+    grip_row("grippitch", "pitch", "GRIP TILT UP", "DEG", 2.5, 15),
+    grip_row("gripyaw", "yaw", "GRIP TURN RIGHT", "DEG", 2.5, 15),
+    grip_row("griproll", "roll", "GRIP ROLL RIGHT", "DEG", 2.5, 15),
+    { key = "leverzone", page = "grip", apply = function(v) LEVER_FOREGRIP_K = tonumber(v) or 1.5 end, values = { { "FOREGRIP ZONE NEAR LEVER: TIGHT", "1.5" }, { "FOREGRIP ZONE NEAR LEVER: TIGHTER", "2" }, { "FOREGRIP ZONE NEAR LEVER: NORMAL (OLD)", "1" } } },
+    { key = "holster", page = "grip", apply = function() end, values = { { "HOLSTERS: FIXED PLACES", "fixed" }, { "HOLSTERS: SWAP ON GRIP", "swap" } } },
+    { key = "maggrab", page = "grip", apply = function() end, values = { { "MAGAZINE: EJECT BUTTON ONLY", "off" }, { "MAGAZINE: GRAB AND PULL TOO", "on" } } },
+    { key = "duckcover", apply = function(v) DUCK_COVER_MODE = v end, values = { { "DUCK COVER: CAPSULE AND BODY", "capsule" }, { "DUCK COVER: BODY, CAPSULE AND GAME CROUCH", "all" }, { "DUCK COVER: BODY ONLY (OLD)", "body" } } },
+    { key = "duckextra", apply = function(v) DUCK_EXTRA_CM = tonumber(v) or 10 end, values = { { "DUCK EXTRA DROP: 10 CM", "10" }, { "DUCK EXTRA DROP: 15 CM", "15" }, { "DUCK EXTRA DROP: 20 CM", "20" }, { "DUCK EXTRA DROP: 25 CM", "25" }, { "DUCK EXTRA DROP: 30 CM", "30" }, { "DUCK EXTRA DROP: 35 CM", "35" }, { "DUCK EXTRA DROP: 40 CM", "40" }, { "DUCK EXTRA DROP: 50 CM", "50" }, { "DUCK EXTRA DROP: 60 CM", "60" }, { "DUCK EXTRA DROP: 70 CM", "70" }, { "DUCK EXTRA DROP: 80 CM", "80" }, { "DUCK EXTRA DROP: 90 CM", "90" }, { "DUCK EXTRA DROP: 100 CM", "100" }, { "DUCK EXTRA DROP: 0 CM", "0" }, { "DUCK EXTRA DROP: 5 CM", "5" } } },
+    { key = "mapdist", apply = function(v) MAP_UI_DIST = tonumber(v) or 0.8 end, values = { { "MAP DISTANCE: 0.8 M", "0.8" }, { "MAP DISTANCE: 1 M", "1" }, { "MAP DISTANCE: 1.2 M", "1.2" }, { "MAP DISTANCE: 1.5 M", "1.5" }, { "MAP DISTANCE: 2 M", "2" }, { "MAP DISTANCE: 0.5 M", "0.5" }, { "MAP DISTANCE: 0.6 M", "0.6" } } },
+    { key = "mapsize", apply = function(v) MAP_UI_SIZE = tonumber(v) or 0.6 end, values = { { "MAP SIZE: 0.6", "0.6" }, { "MAP SIZE: 0.8", "0.8" }, { "MAP SIZE: 1", "1" }, { "MAP SIZE: 1.3", "1.3" }, { "MAP SIZE: 2", "2" }, { "MAP SIZE: 0.4", "0.4" }, { "MAP SIZE: 0.5", "0.5" } } },
+    { key = "holobright", apply = function(v) local b = tonumber(v) or 2 if EDAY_SET_HOLO_BRIGHT then pcall(EDAY_SET_HOLO_BRIGHT, b) else EDAY_HOLO_BRIGHT = b end end, values = { { "HOLO SIGHT BRIGHTNESS: 2", "2" }, { "HOLO SIGHT BRIGHTNESS: 4", "4" }, { "HOLO SIGHT BRIGHTNESS: 8", "8" }, { "HOLO SIGHT BRIGHTNESS: 1", "1" }, { "HOLO SIGHT BRIGHTNESS: 0.5", "0.5" }, { "HOLO SIGHT BRIGHTNESS: 0.2 (OLD)", "0.2" } } },
+}
+local TUNE_BOOL = { ["true"] = "1", ["false"] = "0" }
+local function tune_norm(v)
+    v = tostring(v or ""):lower():gsub("%s", "")
+    v = TUNE_BOOL[v] or v
+    local n = tonumber(v)
+    if n then return tostring(math.floor(n + 0.5)) end
+    return v
+end
+local tune_loading = true
+local function tune_apply(t)
+    local v = VR_SETTINGS[t.key]
+    if v == nil then return end
+    if t.apply then
+        pcall(t.apply, v)
+        return
+    end
+    if t.event then
+        if tune_loading and t.load_cmd then pcall(function() uevr.api:execute_command(t.load_cmd) end) end
+        pcall(function() local f = io.open(t.file, "w") if f then f:write(v) f:close() end end)
+        pcall(function() uevr.params.functions.dispatch_custom_event(t.event, v) end)
+        if t.uevr_values and t.uevr_values[v] then pcall(vr.set_mod_value, t.uevr, t.uevr_values[v]) end
+        return
+    end
+    if t.cmd then
+        pcall(function() uevr.api:execute_command(string.format(t.cmd, v)) end)
+        return
+    end
+    if t.global then _G[t.global] = v end
+    pcall(vr.set_mod_value, t.uevr, v)
+end
+local function tune_current(t)
+    if t.cmd or t.event or t.apply then return VR_SETTINGS[t.key] end
+    if t.global and _G[t.global] ~= nil then return _G[t.global] end
+    local ok, cur = pcall(function() return vr:get_mod_value(t.uevr) end)
+    return ok and cur or nil
+end
 -- physical buttons (names of the Quest controllers) and the XInput bits UEVR sends for them (VR.cpp: right A = A,
 -- left X = B, right B = X, left Y = Y, stick presses = LEFT / RIGHT_THUMB); gameplay actions and the bit each is
 -- handled on in weapon.lua's callback (the defaults' bits)
@@ -69,7 +137,9 @@ local function vrs_save()
     if f then
         local m = {}
         for _, a in ipairs(ACTIONS) do m[#m + 1] = string.format("%s = %q", a[1], VR_SETTINGS.map[a[1]]) end
-        f:write(string.format("return { hand = %q, sticks = %q, turn = %q, snap = %d, pump = %q, reload = %q, hud = %q, ammo = %q, map = { %s } }\n", VR_SETTINGS.hand, VR_SETTINGS.sticks, VR_SETTINGS.turn, VR_SETTINGS.snap, VR_SETTINGS.pump, VR_SETTINGS.reload, VR_SETTINGS.hud, VR_SETTINGS.ammo, table.concat(m, ", ")))
+        local tn = {}
+        for _, t in ipairs(TUNE) do if VR_SETTINGS[t.key] ~= nil then tn[#tn + 1] = string.format("%s = %q", t.key, VR_SETTINGS[t.key]) end end
+        f:write(string.format("return { hand = %q, sticks = %q, turn = %q, snap = %d, pump = %q, reload = %q, hud = %q, ammo = %q, map = { %s }, tune = { %s } }\n", VR_SETTINGS.hand, VR_SETTINGS.sticks, VR_SETTINGS.turn, VR_SETTINGS.snap, VR_SETTINGS.pump, VR_SETTINGS.reload, VR_SETTINGS.hud, VR_SETTINGS.ammo, table.concat(m, ", "), table.concat(tn, ", ")))
         f:close()
     end
 end
@@ -98,9 +168,28 @@ pcall(function()
         end
         if ok_map then for act in pairs(DEFAULT_MAP) do VR_SETTINGS.map[act] = t.map[act] or DEFAULT_MAP[act] end end
     end
+    if type(t.tune) == "table" then
+        for _, x in ipairs(TUNE) do
+            for _, v in ipairs(x.values) do if t.tune[x.key] == v[2] then VR_SETTINGS[x.key] = v[2] end end
+        end
+    end
     log(string.format("loaded: hand %s, turn %s, snap %d", VR_SETTINGS.hand, VR_SETTINGS.turn, VR_SETTINGS.snap))
 end)
 check_map_default()
+for _, x in ipairs(TUNE) do
+    if VR_SETTINGS[x.key] ~= nil then
+        tune_apply(x)
+    else
+        local cur = tune_norm(tune_current(x))
+        for _, v in ipairs(x.values) do if tune_norm(v[2]) == cur then VR_SETTINGS[x.key] = v[2] end end
+        if VR_SETTINGS[x.key] == nil then
+            VR_SETTINGS[x.key] = x.values[1][2]
+            tune_apply(x)
+        end
+    end
+    log(string.format("tune %s = %s (uevr %s)", x.key, tostring(VR_SETTINGS[x.key]), tostring(tune_current(x))))
+end
+tune_loading = false
 if eday_set_hand ~= nil then eday_set_hand(VR_SETTINGS.hand == "left") end -- (aa_xr.lua: the controllers' roles and the mirrored constants)
 
 -- snap turn --------------------------------------------------------------------------------------------------------
@@ -115,6 +204,33 @@ local function pr(ph, w, lt)
     if ph == "lT" then return lt end
     return (w & PHYS_BIT[ph]) ~= 0
 end
+MAP_SCREEN_OPEN = false
+MAPSCR = { cls = nil, wbl = nil, active = false, seen = false, until_t = 0, next_poll = 0, free = false, block = false, was = false }
+uevr.sdk.callbacks.on_pre_engine_tick(function()
+    if not MAPSCR.active then return end
+    local now = os.clock()
+    if now < MAPSCR.next_poll then return end
+    MAPSCR.next_poll = now + 0.25
+    local ok = pcall(function()
+        MAPSCR.cls = MAPSCR.cls or api:find_uobject("WidgetBlueprintGeneratedClass /Game/Fairlight/Interface/Map/BP_UIScene_OverheadMap.BP_UIScene_OverheadMap_C")
+        MAPSCR.wbl = MAPSCR.wbl or api:find_uobject("Class /Script/UMG.WidgetBlueprintLibrary"):get_class_default_object()
+        local pc = api:get_player_controller(0)
+        local open = false
+        if MAPSCR.cls ~= nil and pc ~= nil then
+            local out = {}
+            MAPSCR.wbl:GetAllWidgetsOfClass(pc, out, MAPSCR.cls, false)
+            for _, x in ipairs(out) do if x:IsVisible() then open = true end end
+        end
+        if open then
+            if not MAP_SCREEN_OPEN then MAPSCR.free = false end
+            MAPSCR.seen = true
+        elseif MAPSCR.seen or now > MAPSCR.until_t then
+            MAPSCR.active, MAPSCR.seen = false, false
+        end
+        MAP_SCREEN_OPEN = open
+    end)
+    if not ok then MAP_SCREEN_OPEN, MAPSCR.active, MAPSCR.seen = false, false, false end
+end)
 function VRS_PAD(state)
     local g = state.Gamepad
     if listen ~= nil or swallow then -- (an input is being chosen: the game, the menu, does not get the six buttons)
@@ -135,7 +251,19 @@ function VRS_PAD(state)
     -- cutscenes: the physical layout as it is.
     if (not map_default or VRS_MAP_FORCE) and not VRS_MAP_OFF then -- (VRS_MAP_FORCE / _OFF: debug, tools/dbg.sh)
         local w = g.wButtons
-        if EDAY_IN_GAMEPLAY or VEHICLE then
+        if MAP_SCREEN_OPEN and VR_SETTINGS.map.gamemap ~= "none" then
+            local ph = VR_SETTINGS.map.gamemap
+            local down = pr(ph, w, g.bLeftTrigger > 128)
+            if down then
+                g.wButtons = w & ~(PHYS_BIT[ph] or 0)
+                if MAPSCR.free then
+                    g.wButtons = g.wButtons | 0x0020
+                    MAPSCR.block = true
+                end
+            else
+                MAPSCR.free = true
+            end
+        elseif EDAY_IN_GAMEPLAY or VEHICLE then
             local out = w & ~SIX
             -- (the left trigger as a button; the grenade in the left hand owns it: grenade.lua arms it with the trigger)
             local lt = g.bLeftTrigger > 128 and not (grenade_hand_side ~= nil and grenade_hand_side() == "L")
@@ -149,6 +277,13 @@ function VRS_PAD(state)
             if (out & 0x4000) ~= 0 and VR_SETTINGS.map.pause ~= "rB" then pause_held_bit = PHYS_BIT[VR_SETTINGS.map.pause] end
             COVER_PAD = pr(map.cover, w, lt)
             TACOM_PAD, MAP_PAD = pr(map.tacom, w, lt), pr(map.gamemap, w, lt)
+            if MAPSCR.block then
+                if MAP_PAD then MAP_PAD = false else MAPSCR.block = false end
+            end
+            if MAP_PAD and not MAPSCR.was and not MAPSCR.active then
+                MAPSCR.active, MAPSCR.seen, MAPSCR.until_t, MAPSCR.next_poll = true, false, os.clock() + 3, 0
+            end
+            MAPSCR.was = MAP_PAD
             g.wButtons = out
         elseif pause_held_bit ~= 0 then
             if (w & pause_held_bit) ~= 0 then g.wButtons = w & ~pause_held_bit else pause_held_bit = 0 end
@@ -184,6 +319,7 @@ local OPTIONS = {
     { key = "ammo", values = { { "AMMO COUNTER: OFF", "off" }, { "AMMO COUNTER: ON", "on" } } },
     { key = "sticks", page = "map", values = { { "STICKS: NOT SWAPPED", "not" }, { "STICKS: SWAPPED", "swapped" } } }, -- (BUTTON MAPPING page; lefthand.lua; either hand)
 }
+for _, x in ipairs(TUNE) do OPTIONS[#OPTIONS + 1] = { key = x.key, page = x.page or "tune", values = x.values, tune = x } end
 local PANEL_X, PANEL_Y = 1230, 300 -- (canvas units: the 1920x1080 UI; the empty right half under the chapter header)
 
 -- native-looking widgets -------------------------------------------------------------------------------------------
@@ -305,6 +441,10 @@ end
 local function show_page()
     ui.main_panel:SetVisibility((ui.open and ui.page == "main") and 0 or 1) -- (0 Visible, 1 Collapsed: OUR widgets only)
     ui.map_panel:SetVisibility((ui.open and ui.page == "map") and 0 or 1)
+    for _, sp in ipairs(SUBPAGES) do
+        local panel = ui.sub_panels and ui.sub_panels[sp.page]
+        if panel then panel:SetVisibility((ui.open and ui.page == sp.page) and 0 or 1) end
+    end
 end
 
 local function set_panel(on)
@@ -355,7 +495,7 @@ local function build(pc, scene)
         local c = canvas:GetChildAt(i)
         if c:get_fname():to_string():find("^VerticalBox_%d%d%d%d%d") then c:SetVisibility(1) end
     end
-    local u = { scene = name, open = false, page = "main", opts = {}, map_rows = {}, entries = { main = {}, map = {} } }
+    local u = { scene = name, open = false, page = "main", opts = {}, map_rows = {}, entries = { main = {}, map = {}, tune = {} } }
     u.main = make_entry(pc, box, bc, ic, "VR SETTINGS", true)
     local function new_panel()
         local panel = api:spawn_object(vbox_c, scene.WidgetTree)
@@ -378,7 +518,7 @@ local function build(pc, scene)
     u.main_panel = new_panel()
     add("main", u.main_panel, "VR SETTINGS", "title")
     local function add_option(i, o, page, panel)
-        local opt = { key = o.key, entries = {} }
+        local opt = { key = o.key, entries = {}, tune = o.tune }
         for j, v in ipairs(o.values) do
             local e = add(page, panel, v[1], "value")
             e.value, e.opt = v[2], opt
@@ -387,7 +527,7 @@ local function build(pc, scene)
         show_value(opt)
         u.opts[i] = opt
     end
-    for i, o in ipairs(OPTIONS) do if o.page ~= "map" then add_option(i, o, "main", u.main_panel) end end
+    for i, o in ipairs(OPTIONS) do if o.page == nil then add_option(i, o, "main", u.main_panel) end end
     u.unl = {}
     for k, t in pairs({ idle = "UNLOCK ALL SIGHTS", confirm = "PRESS AGAIN TO CONFIRM", working = "UNLOCKING SIGHTS...", all = "ALL SIGHTS UNLOCKED", campaign = "CAMPAIGN ONLY", result = "SIGHTS UNLOCKED" }) do
         u.unl[k] = add("main", u.main_panel, t, "unlock")
@@ -395,7 +535,20 @@ local function build(pc, scene)
     UNL.st = "idle"
     for k, e in pairs(u.unl) do e.btn:SetVisibility(k == "idle" and 0 or 1) end
     u.mapping = add("main", u.main_panel, "BUTTON MAPPING", "mapping")
+    for _, sp in ipairs(SUBPAGES) do
+        local e = add("main", u.main_panel, sp.title, "subpage")
+        e.target = sp.page
+    end
     u.back = add("main", u.main_panel, "BACK", "back")
+    u.sub_panels = {}
+    for _, sp in ipairs(SUBPAGES) do
+        u.entries[sp.page] = u.entries[sp.page] or {}
+        local panel = new_panel()
+        u.sub_panels[sp.page] = panel
+        add(sp.page, panel, sp.title, "title")
+        for i, o in ipairs(OPTIONS) do if o.page == sp.page then add_option(i, o, sp.page, panel) end end
+        add(sp.page, panel, "BACK", "sub_back")
+    end
     -- mapping page: one entry per (action, button), the one of the current button shown
     u.map_panel = new_panel()
     add("map", u.map_panel, "BUTTON MAPPING", "title")
@@ -512,8 +665,10 @@ local function activate(e)
         set_panel(false)
     elseif kind == "mapping" then
         ui.page = "map" show_page()
-    elseif kind == "map_back" then
+    elseif kind == "map_back" or kind == "sub_back" then
         ui.page = "main" show_page()
+    elseif kind == "subpage" then
+        ui.page = e.target show_page()
     elseif kind == "value" then
         local opt = e.opt
         for j, x in ipairs(opt.entries) do
@@ -529,6 +684,10 @@ local function activate(e)
             for _, o in ipairs(ui.opts) do if o.key == "sticks" then show_value(o) end end
         end
         if opt.key == "hand" or opt.key == "sticks" then show_map() end
+        if opt.tune then
+            tune_apply(opt.tune)
+            log(string.format("tune %s = %s (uevr now %s)", opt.key, tostring(VR_SETTINGS[opt.key]), tostring(tune_current(opt.tune))))
+        end
         vrs_save()
         log(string.format("hand %s, turn %s, snap %d", VR_SETTINGS.hand, VR_SETTINGS.turn, VR_SETTINGS.snap))
     elseif kind == "map" then

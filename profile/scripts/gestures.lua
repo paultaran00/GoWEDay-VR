@@ -1816,7 +1816,7 @@ function gestures_left_pressed(ctx)
         -- from the foregrip took the lever 5.6 cm away (after a fight: the saw started instead)
         local F = BA.FOREGRIP
         local fg = add(wfr0.pos, add(add(mul(wfr0.x, F.x), mul(wfr0.y, F.y)), mul(wfr0.z, F.z)))
-        local nearer_than_front = d < len(sub(ctx.left_pos, fg))
+        local nearer_than_front = d < len(sub(ctx.left_pos, fg)) * (LEVER_FOREGRIP_K or 1.5)
         if d < LEVER_GRAB_RADIUS and nearer_than_front and hand_comp ~= nil and BA.bolt_share(ctx, fingers) > d / LEVER_GRAB_RADIUS then
             local wfr = ctx.weapon_frame
             -- always the same hold on the standing handle (BA.lever_hold); the pivot at its rest place (the game's
@@ -1957,7 +1957,7 @@ function gestures_left_pressed(ctx)
     end
     local split_in = (reload.state == "idle" or reload.state == "empty") and mag_side_near(ctx.weapon, ctx.weapon_frame, ctx.left_pos, false) or nil
     if split_in ~= nil then MAG_SIDE[wkey(ctx.weapon)] = split_in wf = well(ctx.weapon, ctx.weapon_frame) end
-    if (reload.state == "idle" or split_in ~= nil) and len(sub(ctx.left_pos, wf.pos)) < MAG_GRAB_RADIUS
+    if (VR_SETTINGS ~= nil and VR_SETTINGS.maggrab == "on") and (reload.state == "idle" or split_in ~= nil) and len(sub(ctx.left_pos, wf.pos)) < MAG_GRAB_RADIUS
        and not (LEFT_FOREGRIP_CM ~= nil and split_in == nil and LEFT_FOREGRIP_CM < len(sub(ctx.left_pos, wf.pos))) and has_bone(ctx.weapon, mag_spec(ctx.weapon).bone) and not is_ba(ctx.weapon) then
         local a = ammo(ctx.weapon)
         if a == nil then return false end -- (a magazine can always be taken out, even with no spare ammo)
@@ -2068,16 +2068,76 @@ function gestures_left_released(ctx)
     return false
 end
 
+HOLSTER_HOME = HOLSTER_HOME or {}
+function BA.holster_zone(p)
+    if in_zone(p, HIP) then return "hip" end
+    if in_zone(p, OVER_LEFT_SHOULDER) then return "left" end
+    if p.up > -35 and p.fwd < 5 then return "right" end
+    return nil
+end
+function BA.is_pistol(actor)
+    local cn = actor:get_class():get_fname():to_string()
+    for _, k in ipairs(PISTOL_CLASSES or { "Snub" }) do if cn:find(k) then return true end end
+    return false
+end
+function BA.holstered(pawn, held)
+    local at = {}
+    for _, a in ipairs(attached_weapons(pawn)) do
+        if a ~= held then
+            local place = nil
+            if BA.is_pistol(a) then
+                place = "hip"
+            else
+                local socket = a.RootComponent and a.RootComponent.AttachSocketName:to_string() or ""
+                if socket:find("backmount_l") then place = "left" elseif socket:find("backmount_r") then place = "right" end
+            end
+            if place ~= nil then
+                HOLSTER_HOME[a:get_fname():to_string()] = place
+                if at[place] == nil then at[place] = a end
+            end
+        end
+    end
+    return at
+end
+function BA.held_home(held, at)
+    if BA.is_pistol(held) then return "hip" end
+    local seen = HOLSTER_HOME[held:get_fname():to_string()]
+    if seen ~= nil and seen ~= "hip" and at[seen] == nil then return seen end
+    if at.right == nil then return "right" end
+    if at.left == nil then return "left" end
+    return "right"
+end
 function gestures_right_pressed(ctx)
-    if in_zone(ctx.right_head, HIP) then
-        if PISTOL_WEAPON and not RIGHT_FREE then return "free" end -- (the pistol is already in the hand: weapon.lua frees the hand)
-        switch_to_pistol(ctx.pawn, ctx.weapon:GetOwner())
-        return true
-    elseif in_zone(ctx.right_head, OVER_LEFT_SHOULDER) then
-        switch_to_back_weapon(ctx.pawn, ctx.weapon:GetOwner())
+    local held = ctx.weapon:GetOwner()
+    if held == nil then return false end
+    if VR_SETTINGS ~= nil and VR_SETTINGS.holster == "swap" then
+        if in_zone(ctx.right_head, HIP) then
+            if PISTOL_WEAPON and not RIGHT_FREE then return "free" end -- (the pistol is already in the hand: weapon.lua frees the hand)
+            switch_to_pistol(ctx.pawn, held)
+            return true
+        elseif in_zone(ctx.right_head, OVER_LEFT_SHOULDER) then
+            switch_to_back_weapon(ctx.pawn, held)
+            return true
+        end
+        return false
+    end
+    local zone = BA.holster_zone(ctx.right_head)
+    if zone == nil then return false end
+    local at = BA.holstered(ctx.pawn, held)
+    local home = BA.held_home(held, at)
+    if not RIGHT_FREE then
+        if zone ~= home then return false end
+        log("holster " .. zone .. ": weapon put away")
+        return "free"
+    end
+    if zone == home then
+        log("holster " .. zone .. ": weapon taken")
         return true
     end
-    return false
+    if at[zone] == nil then return false end
+    log("holster " .. zone .. ": other weapon taken")
+    equip(ctx.pawn, at[zone])
+    return true
 end
 
 local gestures_update_inner

@@ -479,6 +479,8 @@ uevr.sdk.callbacks.on_early_calculate_stereo_view_offset(function(device, view_i
     local l = ucall(mesh, "GetSocketLocation", name_eye_l)
     local r = ucall(mesh, "GetSocketLocation", name_eye_r)
     local base = ucall(pawn, "K2_GetActorLocation")
+    local cshift = rawget(_G, "CROUCH_CAPSULE_SHIFT") or 0
+    if cshift ~= 0 then base = { x = base.x, y = base.y, z = base.z + cshift } end
     local fwd = ucall(pawn, "GetActorForwardVector")
     local eye_z = (l.z + r.z) * 0.5
     if view_index == 0 then
@@ -509,7 +511,7 @@ uevr.sdk.callbacks.on_early_calculate_stereo_view_offset(function(device, view_i
         pcall(function() mesh_id = pawn.Mesh.SkeletalMesh end)
         if eye_fixed and mesh_id ~= nil and eye_fixed.mesh ~= nil and eye_fixed.mesh ~= mesh_id then eye_fixed = nil end -- outfit change
         local special = eye_follow_tag
-        if eye_fixed and hh and math.abs(hh - eye_fixed.hh) > 1 then special = true end
+        if eye_fixed and hh and math.abs(hh + cshift - eye_fixed.hh) > 1 then special = true end
         if eye_fixed == nil then eye_fixed = { rel = nil, hh = hh or 0, t = 0, samples = {}, mesh = mesh_id } end
         if eye_fixed.rel == nil and not special and dt > 0 then
             eye_fixed.samples[#eye_fixed.samples + 1], eye_fixed.t, eye_fixed.hh = rel, eye_fixed.t + dt, hh or eye_fixed.hh
@@ -592,6 +594,8 @@ end)
 -- the first-person eye point (as the view callback places it): for the development drive in weapon.lua
 function fp_eye_position(pawn)
     local base = ucall(pawn, "K2_GetActorLocation")
+    local cshift = rawget(_G, "CROUCH_CAPSULE_SHIFT") or 0
+    if cshift ~= 0 then base = { x = base.x, y = base.y, z = base.z + cshift } end
     local l, r = ucall(pawn.Mesh, "GetSocketLocation", name_eye_l), ucall(pawn.Mesh, "GetSocketLocation", name_eye_r)
     return { x = base.x, y = base.y, z = base.z + (eye_rel_cur or smoothed_rel_z or ((l.z + r.z) * 0.5 - base.z + actual_crouch_drop(pawn))) }
 end
