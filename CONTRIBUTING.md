@@ -38,6 +38,7 @@ Campaign only
   in `UEVR/` at the repo root (ignored by git) and replace its `UEVRBackend.dll` with the one you built.
 - **gameinput_vr.dll**: compile `tools/gameinput_vr/gameinput_vr.cpp` as a DLL (MSVC, C++20) with `GameInput.h`
   from Microsoft's `Microsoft.GameInput` NuGet package (v3).
+- **stereofix.dll**: run `tools/stereofix/build.bat` from an x64 Visual Studio developer prompt. `make_build.bat` puts it in the profile's `plugins` folder. It patches the `UEVRBackend.dll` of the v0.2.10 release only and switches itself off with any other build or game version.
 - **Launcher and release folder**: run `tools/launcher/make_build.bat`. `build/GoWEDay_VR.exe --selftest` checks it.
 
 ## Testing a change

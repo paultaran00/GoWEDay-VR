@@ -53,7 +53,8 @@ Everything here is for right-handed play. With **PRIMARY HAND: LEFT** in VR SETT
 - **Sprint:** hold the left trigger while walking.
 - **Dash / roadie run:** press the left stick.
 - **Jump / mantle / climb:** Y (left controller upper button).
-- **Crouch:** crouch for real. Marcus crouches with you (legs bent), and enemies can't see you behind low cover.
+- **Crouch:** crouch for real. Marcus crouches with you (legs bent), and the body the enemies shoot at goes down with your head, so low cover really stops their bullets.
+- **Roomscale:** walking in your room moves Marcus too. At a wall your head stops 15 cm before it.
 - **Game cover:** off by default (in VR you take cover with your body). You can put **COVER (GAME)** on any button in BUTTON MAPPING.
 - **Interact** (doors, pickups, mounted guns): X (left controller lower button), hold it when the game asks.
 - **Pause menu:** B (right controller upper button).
@@ -63,6 +64,7 @@ Everything here is for right-handed play. With **PRIMARY HAND: LEFT** in VR SETT
 - The weapon is in your right hand, the right trigger fires. Aim with the barrel; there is no crosshair.
 - **Two hands:** grab the front of the weapon with the left grip. It's steadier and more accurate (shotgun pellets spread half as much).
 - **Pistol with two hands:** cup the bottom of the grip with your left palm and squeeze the left grip.
+- **Holsters:** every weapon has its own place. The pistol lives on your right hip, the long guns on your shoulders. With an empty hand, grip a place to take the weapon that lives there. With a weapon in the hand, grip its own place to put it away (a grip at another place does nothing). HOLSTERS: SWAP ON GRIP in VR SETTINGS > HANDS brings back the old behaviour.
 - **Switch to the pistol:** right grip at your right hip.
 - **Rifle / shotgun from your back:** right grip over your **left** shoulder (also with an empty hand). With two long weapons on your back, the first grab gives one, grab again for the other.
 - **Put the weapon away** (free right hand): right grip over your **right** shoulder. Do it again to take it back.
@@ -73,7 +75,7 @@ Everything here is for right-handed play. With **PRIMARY HAND: LEFT** in VR SETT
 ### Reloading
 Spare magazines and shells come from your **chest**: reach a little below your chin with the left hand and squeeze the left grip.
 - **Magazine weapons:**
-  1. Grab the magazine with the left grip and pull it out, or press A (right controller lower button) to drop it.
+  1. Press A (right controller lower button) to drop it. With MAGAZINE: GRAB AND PULL TOO in VR SETTINGS > HANDS you can also grab it with the left grip and pull it out.
   2. Take a new one from your chest.
   3. Push it into the magazine well.
   4. If you fired the weapon empty, pull the charging handle (pistol: the slide) back.
@@ -107,6 +109,7 @@ Grab the folded lever on the left side of the weapon with the left grip, it stan
 
 ### Menus
 Point with the lasers from your controllers and click with a trigger. The right stick scrolls.
+On the map (MAP in BUTTON MAPPING), the triggers zoom, the grips work as the bumpers and the face buttons place marks. Your MAP button closes it again. The map comes closer and smaller while it is open (MAP DISTANCE and MAP SIZE in VR TUNING).
 On the title screen, hold X (left controller lower button).
 
 **VR SETTINGS** (pause menu, above SETTINGS):
@@ -116,6 +119,8 @@ On the title screen, hold X (left controller lower button).
 - **RELOAD:** manual, or auto (A (right controller lower button) reloads from your spare ammo, no magazines by hand).
 - **HUD SIZE:** small (default), medium or large. Small keeps the whole HUD, objectives included, in view; large makes the text bigger.
 - **AMMO COUNTER:** on (default) shows the game's ammo panel (magazine and total), off hides it.
+- **HANDS:** GRIP MOVE and GRIP TURN trim where the weapon sits in your right hand (all weapons), FOREGRIP ZONE NEAR LEVER makes the Chainsaw Lancer's lever easier to take than the foregrip, plus the HOLSTERS and MAGAZINE choices.
+- **VR TUNING:** EYE LIGHTING FIX (on by default) renders each eye as its own full view, so the weapon and hands are lit the same in both eyes. It costs about 20% of the frame rate. It works with the v0.2.10 release and switches itself off with a newer one until the same fix is in UEVR. Also DUCK COVER (CAPSULE AND BODY is the default), DUCK EXTRA DROP, MAP DISTANCE, MAP SIZE and HOLO SIGHT BRIGHTNESS (the holo reticle is green and can glow brighter in daylight).
 - **UNLOCK ALL SIGHTS:** makes every sight available at the supply cache (campaign only; press twice to confirm; lasts until you restart the game).
 - **BUTTON MAPPING:** click an action, it shows WAITING FOR INPUT, then press the button you want. If that button was already used, the two actions swap. Press SPACE on the keyboard to set an action to NONE. RESET TO DEFAULTS brings the original layout back.
   - **STICKS:** NOT SWAPPED = walk with the left stick, turn with the right; SWAPPED = the other way round. Each stick press moves with its stick. Changing PRIMARY HAND sets the usual one for that hand (left hand: SWAPPED), then you can change it.

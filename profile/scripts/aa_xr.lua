@@ -43,20 +43,49 @@ local function qrot(q, x, y, z)
 end
 
 -- vr.get_pose with the controllers as OpenVR's grip pose (pos: UEVR_Vector3f, rot: UEVR_Quaternionf, written in place)
+EDAY_GRIP_TRIM = EDAY_GRIP_TRIM or { x = 0, y = 0, z = 0, pitch = 0, yaw = 0, roll = 0 }
+
+local function axis_turn(q, deg, ax, ay, az)
+    if deg == 0 then return q end
+    local h = math.rad(deg) / 2
+    local s = math.sin(h)
+    return qmul(q, { x = ax * s, y = ay * s, z = az * s, w = math.cos(h) })
+end
+
+local function grip_trim_active()
+    local t = EDAY_GRIP_TRIM
+    return t.x ~= 0 or t.y ~= 0 or t.z ~= 0 or t.pitch ~= 0 or t.yaw ~= 0 or t.roll ~= 0
+end
+
+local function grip_trim(pos, rot)
+    local t = EDAY_GRIP_TRIM
+    local side = EDAY_LEFTY == true and -1 or 1
+    local q = { x = rot.x, y = rot.y, z = rot.z, w = rot.w }
+    local ox, oy, oz = qrot(q, side * t.x / 100, t.y / 100, -t.z / 100)
+    pos.x, pos.y, pos.z = pos.x + ox, pos.y + oy, pos.z + oz
+    q = axis_turn(q, t.pitch, 1, 0, 0)
+    q = axis_turn(q, -side * t.yaw, 0, 1, 0)
+    q = axis_turn(q, -side * t.roll, 0, 0, 1)
+    rot.x, rot.y, rot.z, rot.w = q.x, q.y, q.z, q.w
+end
+
 function eday_pose(index, pos, rot)
     vr.get_pose(index, pos, rot)
-    if not XR_GRIP_FIX_ON or not eday_is_openxr() then return end
+    if rot.x == 0 and rot.y == 0 and rot.z == 0 and rot.w == 1 and pos.x == 0 and pos.y == 0 and pos.z == 0 then return end -- (not tracked)
     local fix
-    if index == vr.get_left_controller_index() then fix = XR_GRIP_FIX.left
-    elseif index == vr.get_right_controller_index() then fix = XR_GRIP_FIX.right end
-    if fix == nil then return end
-    local q = { x = rot.x, y = rot.y, z = rot.z, w = rot.w }
-    if q.x == 0 and q.y == 0 and q.z == 0 and q.w == 1 and pos.x == 0 and pos.y == 0 and pos.z == 0 then return end -- (not tracked)
-    local ox, oy, oz = qrot(q, fix.off.x, fix.off.y, fix.off.z)
-    pos.x, pos.y, pos.z = pos.x + ox, pos.y + oy, pos.z + oz
-    local h = math.rad(fix.deg) / 2
-    local r = qmul(q, { x = math.sin(h), y = 0, z = 0, w = math.cos(h) })
-    rot.x, rot.y, rot.z, rot.w = r.x, r.y, r.z, r.w
+    if XR_GRIP_FIX_ON and eday_is_openxr() then
+        if index == vr.get_left_controller_index() then fix = XR_GRIP_FIX.left
+        elseif index == vr.get_right_controller_index() then fix = XR_GRIP_FIX.right end
+    end
+    if fix ~= nil then
+        local q = { x = rot.x, y = rot.y, z = rot.z, w = rot.w }
+        local ox, oy, oz = qrot(q, fix.off.x, fix.off.y, fix.off.z)
+        pos.x, pos.y, pos.z = pos.x + ox, pos.y + oy, pos.z + oz
+        local h = math.rad(fix.deg) / 2
+        local r = qmul(q, { x = math.sin(h), y = 0, z = 0, w = math.cos(h) })
+        rot.x, rot.y, rot.z, rot.w = r.x, r.y, r.z, r.w
+    end
+    if grip_trim_active() and index == eday_role_index("right") then grip_trim(pos, rot) end
 end
 
 -- Handedness (VR SETTINGS, PRIMARY HAND). Roles stay "right" = weapon hand, "left" = support hand everywhere; for a

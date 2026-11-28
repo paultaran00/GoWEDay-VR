@@ -667,14 +667,14 @@ local function update_weapon(cam_pos, cam_rot, world_to_meters, aim_eye)
                 -- (grenade.lua: the grenade on the body taken)
             elseif gestures_right_pressed ~= nil and gestures_right_pressed(gesture_ctx) then
                 RIGHT_FREE = false -- (the pistol from the hip / the long gun from the left shoulder)
-            elseif over_shoulder then
+            elseif VR_SETTINGS ~= nil and VR_SETTINGS.holster == "swap" and over_shoulder then
                 RIGHT_FREE = false
                 log("weapon taken back from the back")
             end
         else
             local gr = gestures_right_pressed ~= nil and gestures_right_pressed(gesture_ctx)
             -- "free": the pistol in the hand, grip at the hip: put away like over the right shoulder
-            if gr == "free" or (not gr and over_shoulder) then
+            if gr == "free" or (VR_SETTINGS ~= nil and VR_SETTINGS.holster == "swap" and not gr and over_shoulder) then
                 -- only over the shoulder, the same place it is taken back from (not wherever the grip is pressed)
                 RIGHT_FREE = true
                 two_handed = false
@@ -1801,7 +1801,7 @@ uevr.sdk.callbacks.on_xinput_get_state(function(retval, user_index, state)
         TURRET_RS_WAS = rs
         state.Gamepad.wButtons = state.Gamepad.wButtons & ~0x0080
     end
-    if not in_gameplay then
+    if not in_gameplay or MAP_SCREEN_OPEN == true then
         -- menus, pause, cutscenes: an Xbox pad's layout on the Quest controllers (B was on the left controller).
         -- UEVR sends the right B as X and the left X as B - swapped back: right A = A, right B = B, left X = X, left Y = Y
         local w = state.Gamepad.wButtons
@@ -1817,7 +1817,7 @@ uevr.sdk.callbacks.on_xinput_get_state(function(retval, user_index, state)
         -- not also be START there; that opened a pause the menu never showed and the game stayed paused)
         state.Gamepad.wButtons = w
     end
-    if in_gameplay then
+    if in_gameplay and MAP_SCREEN_OPEN ~= true then
         -- right stick press: laser on / off (not passed to the game)
         local rs_down = (state.Gamepad.wButtons & 0x0080) ~= 0
         if rs_down and not rs_was_down then LASER_TOGGLE_REQUEST = true end
@@ -1881,7 +1881,7 @@ uevr.sdk.callbacks.on_xinput_get_state(function(retval, user_index, state)
     -- RB (reload) and LB (tac-com).
     local masked = XINPUT_GAMEPAD_LEFT_SHOULDER
     masked = masked | XINPUT_GAMEPAD_RIGHT_SHOULDER
-    state.Gamepad.wButtons = state.Gamepad.wButtons & ~masked
+    if MAP_SCREEN_OPEN ~= true then state.Gamepad.wButtons = state.Gamepad.wButtons & ~masked end
     -- the buttons mapped to TAC-COM (the game's LB, held) and MAP (its View / Back button) in VR SETTINGS: the only way LB gets past the mask
     if in_gameplay then
         if TACOM_PAD then state.Gamepad.wButtons = state.Gamepad.wButtons | XINPUT_GAMEPAD_LEFT_SHOULDER end
@@ -1889,7 +1889,7 @@ uevr.sdk.callbacks.on_xinput_get_state(function(retval, user_index, state)
     end
     PAD_OUT = state.Gamepad.wButtons -- (debug: what the game gets)
     -- magazine empty (only the reserve round left) or out: the trigger does nothing
-    if gestures_fire_blocked ~= nil and gestures_fire_blocked() then state.Gamepad.bRightTrigger = 0 end
+    if MAP_SCREEN_OPEN ~= true and gestures_fire_blocked ~= nil and gestures_fire_blocked() then state.Gamepad.bRightTrigger = 0 end
     -- a melee weapon: the trigger would play the game's own swing - only the swings of the hand hit (saw.lua)
     if MELEE_WEAPON and in_gameplay then state.Gamepad.bRightTrigger = 0 end
     -- the weapon on the back (RIGHT_FREE): its trigger does nothing (a grenade in the right hand reads it, grenade.lua)
@@ -1914,7 +1914,7 @@ log("loaded")
 -- The game's UI follows the view while playing (its objective marker / door prompts are projected through the game's
 -- camera, which turns with the head: on a UI panel fixed in the room they slid left and right as the head turned);
 -- fixed in the room while paused (menus).
-local ui_follow, ui_size = nil, nil
+local ui_follow, ui_size, ui_dist = nil, nil, nil
 uevr.sdk.callbacks.on_pre_engine_tick(function()
     pcall(function()
         local pc = api:get_player_controller(0)
@@ -1924,7 +1924,12 @@ uevr.sdk.callbacks.on_pre_engine_tick(function()
         local want = not paused and api:get_local_pawn(0) ~= nil and (not CINEMATIC or GROUND_TURRET == true) -- (menus without a pawn: fixed too)
         -- HUD SIZE (VR SETTINGS): UEVR UI_Size while playing; menus (paused, cutscenes, no pawn) keep the full 2.0
         local sz = (want and VR_SETTINGS ~= nil and ({ medium = "1.6", small = "1.3" })[VR_SETTINGS.hud]) or "2.0"
+        local dist = "2.0"
+        if MAP_SCREEN_OPEN == true then
+            sz, dist = tostring(MAP_UI_SIZE or 0.6), tostring(MAP_UI_DIST or 0.8)
+        end
         if sz ~= ui_size then ui_size = sz vr.set_mod_value("UI_Size", sz) end
+        if dist ~= ui_dist then ui_dist = dist vr.set_mod_value("UI_Distance", dist) end
         if want ~= ui_follow then
             ui_follow = want
             vr.set_mod_value("UI_FollowView", want and "true" or "false")
@@ -1969,6 +1974,7 @@ uevr.sdk.callbacks.on_pre_engine_tick(function()
         vr.set_mod_value("VR_DPadShifting", "false")
         if EDAY_LEFTY ~= nil then vr.set_mod_value("VR_SwapControllerInputs", EDAY_LEFTY and "true" or "false") end
         if ui_size ~= nil then vr.set_mod_value("UI_Size", ui_size) end
+        if ui_dist ~= nil then vr.set_mod_value("UI_Distance", ui_dist) end
         if ui_follow ~= nil then vr.set_mod_value("UI_FollowView", ui_follow and "true" or "false") end
     end)
 end)

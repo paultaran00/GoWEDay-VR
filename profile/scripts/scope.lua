@@ -123,8 +123,9 @@ local HOLO_COG_PARENT = "MaterialInstanceConstant /Game/Fairlight/Weapons/COG/Sc
 local HOLO_SNUB_PARENT = "MaterialInstanceConstant /Game/Fairlight/Weapons/COG/Snub/Materials/WPN_Snub_HoloSight.WPN_Snub_HoloSight"
 local HOLO_PLAIN = "Texture2D /Game/Fairlight/Interface/Scopes/T_UI_Scopes_Cog_Marksman_01.T_UI_Scopes_Cog_Marksman_01"
 local RET_MAX_CM = 5000 -- 50 m
-local RET_COLOR = { 0.85, 0.04, 0.06 } -- (red; the game tone maps a thin line towards pink, so less blue than 0.85 0.1 0.2)
+local RET_COLOR = { 0.05, 0.85, 0.08 }
 local RET_BRIGHT = 0.2 -- (emissive; a soft glow)
+EDAY_HOLO_BRIGHT = EDAY_HOLO_BRIGHT or RET_BRIGHT
 local RET_RING_DEG, RET_DOT_DEG, RET_TICK_DEG, RET_STROKE_DEG = 1.2, 0.08, 0.35, 0.05
 local RET_SEGMENTS = 16
 
@@ -219,6 +220,14 @@ local parts = nil
 -- lines, camera and render target while this Lua state still holds them (every tick then threw): checked every
 -- CHECK_EVERY ticks and right after an error, and built again for whatever scoped weapon is in the hand
 local ksys = cdo("Class /Script/Engine.KismetSystemLibrary")
+function EDAY_SET_HOLO_BRIGHT(b)
+    EDAY_HOLO_BRIGHT = b
+    local m = EDAY_HOLO_MAT
+    if m == nil or m:get_full_name() == "" or not ksys:IsValid(m) then return end
+    local c = StructObject.new(api:find_uobject("ScriptStruct /Script/CoreUObject.LinearColor"))
+    c.R, c.G, c.B, c.A = RET_COLOR[1] * b, RET_COLOR[2] * b, RET_COLOR[3] * b, 1
+    m:SetVectorParameterValue(N("TintColorAndOpacity"), c)
+end
 local CHECK_EVERY = 30
 local check_n, recheck = 0, false
 local function parts_alive(s)
@@ -291,6 +300,9 @@ local function build(def)
     local lens = mesh_actor(DISC, material(LENS_MAT, rt, 1), Vector3d.new(def.radius / 50, def.radius / 50, 0.001))
     -- the reticle: in the weapon's axes, a line along y (horizontal) and one along z (vertical), just before the lens
     local line_mat = material(LINE_MAT, api:find_uobject(WHITE), 0)
+    local lc = StructObject.new(api:find_uobject("ScriptStruct /Script/CoreUObject.LinearColor"))
+    lc.R, lc.G, lc.B, lc.A = RET_COLOR[1], RET_COLOR[2], RET_COLOR[3], 1
+    line_mat:SetVectorParameterValue(N("TintColorAndOpacity"), lc)
     local w, len = RETICLE_WIDTH / 100, SCOPES.BP_Wpn_Longshot_C.radius * 2 / 100
     local line_h = mesh_actor(CUBE, line_mat, Vector3d.new(0.0005, len, w))
     local line_v = mesh_actor(CUBE, line_mat, Vector3d.new(0.0005, w, len))
@@ -308,8 +320,9 @@ local function build(def)
     -- the dot attached to it, in units of radians: each frame only the root is moved, turned to the head and scaled
     local rmat = material(LINE_MAT, api:find_uobject(WHITE), 1)
     local rcol = StructObject.new(api:find_uobject("ScriptStruct /Script/CoreUObject.LinearColor"))
-    rcol.R, rcol.G, rcol.B, rcol.A = RET_COLOR[1] * RET_BRIGHT, RET_COLOR[2] * RET_BRIGHT, RET_COLOR[3] * RET_BRIGHT, 1
+    rcol.R, rcol.G, rcol.B, rcol.A = RET_COLOR[1] * EDAY_HOLO_BRIGHT, RET_COLOR[2] * EDAY_HOLO_BRIGHT, RET_COLOR[3] * EDAY_HOLO_BRIGHT, 1
     rmat:SetVectorParameterValue(N("TintColorAndOpacity"), rcol)
+    EDAY_HOLO_MAT = rmat
     local rroot = mesh_actor(CUBE, rmat, Vector3d.new(1, 1, 1))
     rroot:SetActorHiddenInGame(true)
     local rkids = {}

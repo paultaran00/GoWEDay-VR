@@ -101,7 +101,30 @@ end)
 -- height: the view follows the headset only. Off in cutscenes / vehicles / ladders.
 CROUCH_DROP = 0
 local CROUCH = { dead = 10.0, max = 80.0, tau = 0.08 }
-local crouch = { pawn = nil, base_z = nil, stand_h = nil }
+local crouch = { pawn = nil, base_z = nil, stand_h = nil, body_h = nil, body_scale = 1, kept = {} }
+local DUCK_MIN_SCALE = 0.25
+local crouch_head = api:find_uobject("Class /Script/Engine.KismetStringLibrary"):get_class_default_object():Conv_StringToName("b_head")
+local function duck_body_scale(mesh, scale)
+    local r = mesh.RelativeScale3D
+    if math.abs(r.z - scale) > 0.001 then mesh:SetRelativeScale3D(Vector3d.new(r.x, r.y, scale)) end
+    for _, c in ipairs(mesh.AttachChildren or {}) do
+        local key = c:get_address()
+        local cr = c.RelativeScale3D
+        local k = crouch.kept[key]
+        if k == nil then
+            k = { s = cr.z }
+            if c:get_class():get_fname():to_string() == "PoseableMeshComponent" then k.z = c.RelativeLocation.z end
+            crouch.kept[key] = k
+        end
+        local want = k.s / scale
+        if math.abs(cr.z - want) > 0.001 then c:SetRelativeScale3D(Vector3d.new(cr.x, cr.y, want)) end
+        if k.z ~= nil then
+            local rl = c.RelativeLocation
+            if math.abs(rl.z - k.z / scale) > 0.01 then c:K2_SetRelativeLocation(Vector3d.new(rl.x, rl.y, k.z / scale), false, {}, true) end
+        end
+    end
+    if scale == 1 then crouch.kept = {} end
+end
 local crouch_logged = {}
 -- (diagnosis: a player says crouch does not work; a log line per event, at most once per `every` s each)
 local function crouch_log(m, key, every)
@@ -130,6 +153,10 @@ uevr.sdk.callbacks.on_pre_engine_tick(function(engine, delta)
         local mesh = pawn.Mesh
         if pawn ~= crouch.pawn then
             crouch.pawn, crouch.base_z, CROUCH_DROP = pawn, mesh.RelativeLocation.z, 0
+            crouch.stand_hh = nil
+            crouch.own_hh, crouch.yield = nil, false
+            crouch.body_h, crouch.body_scale, crouch.kept = nil, 1, {}
+            CROUCH_CAPSULE_SHIFT = 0
             CROUCH_MESH_BASE_Z = crouch.base_z -- (fp.lua: the view adds back the ACTUAL lowering of the mesh, base_z - its z)
         end
         local want = 0
@@ -165,7 +192,12 @@ uevr.sdk.callbacks.on_pre_engine_tick(function(engine, delta)
                 crouch.stand_h = math.max(h, crouch.stand_h - 2 * delta)
             end
             CROUCH_STAND_H, CROUCH_HMD_H = crouch.stand_h, h -- (debug)
-            want = math.max(0, math.min(CROUCH.max, crouch.stand_h - h - CROUCH.dead))
+            local down = crouch.stand_h - h
+            local dz = CROUCH.dead
+            want = down <= dz and 0 or (down >= 2 * dz and down or (down - dz) * 2)
+            local extra = DUCK_EXTRA_CM or 10
+            want = want + extra * math.min(1, want / (2 * dz))
+            want = math.max(0, math.min(CROUCH.max + extra, want))
         end
         if rawget(_G, "CROUCH_TEST") then want = CROUCH_TEST end -- debug (tests only): forced drop in cm
         local before = CROUCH_DROP
@@ -179,10 +211,67 @@ uevr.sdk.callbacks.on_pre_engine_tick(function(engine, delta)
         CROUCH_DROP = CROUCH_DROP + (want - CROUCH_DROP) * (1 - math.exp(-delta / CROUCH.tau))
         if want == 0 and CROUCH_DROP < 0.05 then CROUCH_DROP = 0 end
         -- every tick while crouched: the game may put the mesh back to its nominal z behind our back
-        if CROUCH_DROP > 0 or math.abs(CROUCH_DROP - before) > 0.01 or (CROUCH_DROP == 0 and before ~= 0) then
-            local r = mesh.RelativeLocation
-            mesh:K2_SetRelativeLocation(Vector3d.new(r.x, r.y, crouch.base_z - CROUCH_DROP), false, {}, true)
+        local mode = DUCK_COVER_MODE or "capsule"
+        local is_crouched = pawn.bIsCrouched == true
+        local cap = pawn.CapsuleComponent
+        local hh = cap:GetUnscaledCapsuleHalfHeight()
+        if crouch.own_hh ~= nil and math.abs(hh - crouch.own_hh) > 0.5 then
+            crouch.own_hh, crouch.yield, crouch.yield_at = nil, true, os.clock()
+            crouch_log("game changed the capsule, duck capsule paused", "yield", 2)
         end
+        if CROUCH_DROP == 0 or (crouch.yield and os.clock() - (crouch.yield_at or 0) > 1.0) then crouch.yield = false end
+        if not is_crouched and crouch.own_hh == nil and not crouch.yield then crouch.stand_hh = math.max(crouch.stand_hh or hh, hh) end
+        local stand_hh = crouch.stand_hh
+        local threshold = mode == "crouch25" and 25 or 40
+        local game_wanted = (mode == "crouch40" or mode == "crouch25" or mode == "all") and (CROUCH_DROP > threshold or (is_crouched and CROUCH_DROP > threshold - 10))
+        local capsule_mode = mode == "capsule"
+        if capsule_mode and stand_hh ~= nil and not is_crouched and not crouch.yield and CROUCH_DROP > 0.5 then
+            local target = math.max(cap:GetUnscaledCapsuleRadius() + 1, stand_hh - CROUCH_DROP / 2)
+            if math.abs(hh - target) > 0.5 then
+                local loc = pawn:K2_GetActorLocation()
+                cap:SetCapsuleHalfHeight(target, false)
+                pawn:K2_SetActorLocation(Vector3d.new(loc.x, loc.y, loc.z - (hh - target)), false, {}, true)
+                hh = target
+            end
+            crouch.own_hh = hh
+        elseif crouch.own_hh ~= nil and stand_hh ~= nil then
+            local loc = pawn:K2_GetActorLocation()
+            cap:SetCapsuleHalfHeight(stand_hh, false)
+            pawn:K2_SetActorLocation(Vector3d.new(loc.x, loc.y, loc.z + (stand_hh - hh)), false, {}, true)
+            hh = stand_hh
+            crouch.own_hh = nil
+        end
+        if game_wanted and not is_crouched then
+            pawn:Crouch(false)
+            crouch_log(string.format("game crouch on at %.0f cm", CROUCH_DROP), "gc", 1)
+        elseif not game_wanted and is_crouched then
+            pawn:UnCrouch(false)
+        end
+        local shift = math.max(0, (crouch.stand_hh or hh) - hh)
+        local shift_before = CROUCH_CAPSULE_SHIFT or 0
+        CROUCH_CAPSULE_SHIFT = shift
+        CROUCH_MESH_BASE_Z = crouch.base_z + shift
+        if CROUCH_DROP > 0 or shift > 0 or math.abs(shift - shift_before) > 0.01 or math.abs(CROUCH_DROP - before) > 0.01 or (CROUCH_DROP == 0 and before ~= 0) then
+            local r = mesh.RelativeLocation
+            mesh:K2_SetRelativeLocation(Vector3d.new(r.x, r.y, crouch.base_z + shift - CROUCH_DROP), false, {}, true)
+        end
+        if CROUCH_DROP == 0 and shift == 0 and crouch.body_scale == 1 and not is_crouched then
+            local h = mesh:GetSocketLocation(crouch_head).z - mesh:K2_GetComponentLocation().z
+            crouch.body_h = math.max(crouch.body_h or h, h)
+        end
+        local scale = 1
+        if CROUCH_DROP > 0.5 and crouch.body_h ~= nil and crouch.body_h > 50 and not rawget(_G, "DEV_NO_DUCK_SCALE") then
+            local head = crouch.body_h - CROUCH_DROP
+            local eye = rawget(_G, "FP_FINAL")
+            if eye ~= nil then
+                local loc = pawn:K2_GetActorLocation()
+                if math.abs(eye.x - loc.x) < 150 and math.abs(eye.y - loc.y) < 150 then head = math.min(head, eye.z - (loc.z - hh)) end
+            end
+            scale = math.max(DUCK_MIN_SCALE, (head + shift) / (crouch.body_h + shift))
+        end
+        if scale ~= 1 or crouch.body_scale ~= 1 then duck_body_scale(mesh, scale) end
+        crouch.body_scale = scale
+        DUCK_BODY_SCALE, DUCK_BODY_H = scale, crouch.body_h
     end)
     if not ok then
         errors = errors + 1
@@ -190,3 +279,10 @@ uevr.sdk.callbacks.on_pre_engine_tick(function(engine, delta)
     end
 end)
 log("loaded")
+uevr.sdk.callbacks.on_post_engine_tick(function(engine, delta)
+    if crouch.body_scale == 1 then return end
+    pcall(function()
+        local pawn = api:get_local_pawn(0)
+        if pawn ~= nil and pawn == crouch.pawn and pawn.Mesh ~= nil then duck_body_scale(pawn.Mesh, 1) end
+    end)
+end)
